@@ -48,7 +48,10 @@ fn three_accounts() {
         assert_eq!(account.token, format!("simulated-{identity}"));
         assert_eq!(account.github, identity.starts_with("GitHub"))
     }
+    migrate(&app.db.lock().unwrap()).unwrap();
     let exposed = list(&app).unwrap();
+    assert!(exposed.to_string().contains("2+test-2@users.noreply.github.com"));
+    assert!(exposed.to_string().contains("name-1@example.invalid"));
     assert_eq!(exposed["accounts"].as_array().unwrap().len(), 3);
     assert!(!exposed.to_string().contains("simulated-"));
     assert!(!exposed.to_string().contains("LocalGit-Test"));

@@ -189,7 +189,7 @@ fn repository_tools() -> Vec<Value> {
         if name == "repo_create" {
             properties["branch"] = json!({"type":"string"})
         }
-        if name=="request_operation"{properties["operation"]["enum"]=json!(["commit","push","rebase","switch","rename","delete","merge_ff","merge","reset","cherry_pick","revert"]);}
+        if name=="request_operation"{properties["operation"]["enum"]=json!(["commit","push","rebase","switch","rename","delete","merge_ff","merge","reset","cherry_pick","revert","noreply"]);}
         if name == "repo_diff" {
             properties["files"]=json!({"type":"array","items":{"type":"string"},"minItems":1,"maxItems":100});
             properties["staged"] = json!({"type":"boolean"})
@@ -298,6 +298,6 @@ fn compact_contract() {
             .as_array()
             .unwrap()
             .len(),
-        11
+        12
     );
 }

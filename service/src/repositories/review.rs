@@ -1,5 +1,6 @@
 use super::*;
 mod decision;
+mod noreply;
 mod rebase;
 pub use decision::desktop;
 use rusqlite::params;
@@ -8,6 +9,7 @@ pub fn migrate(db: &Connection) -> rusqlite::Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS reviews(id INTEGER PRIMARY KEY,repo INTEGER NOT NULL,body TEXT NOT NULL,digest TEXT NOT NULL,state TEXT NOT NULL,created INTEGER DEFAULT(unixepoch()));
  CREATE UNIQUE INDEX IF NOT EXISTS one_review ON reviews(repo,digest) WHERE state='pending';
  UPDATE reviews SET state='interrupted' WHERE state='running';
+ CREATE TABLE IF NOT EXISTS push_errors(review INTEGER PRIMARY KEY, message TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS authors(identity TEXT PRIMARY KEY,name TEXT NOT NULL,email TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS protections(repo INTEGER PRIMARY KEY,branches TEXT NOT NULL);")
 }
@@ -23,8 +25,10 @@ pub fn status(a: &App, b: &Value) -> Result<Value, String> {
     let id = b["id"].as_i64().ok_or("Numéro requis")?;
     a.db.lock()
         .unwrap()
-        .query_row("SELECT state,repo FROM reviews WHERE id=?", [id], |r| {
-            Ok(json!({"id":id,"state":r.get::<_,String>(0)?,"repo":r.get::<_,i64>(1)?}))
+        .query_row("SELECT state,repo,message FROM reviews LEFT JOIN push_errors ON review=id WHERE id=?", [id], |r| {
+            let mut out=json!({"id":id,"state":r.get::<_,String>(0)?,"repo":r.get::<_,i64>(1)?});
+            if let Some(reason)=r.get::<_,Option<String>>(2)? { out["reason"]=json!(reason); }
+            Ok(out)
         })
         .map_err(|_| "Demande inconnue".into())
 }
@@ -165,6 +169,16 @@ async fn snapshot(a: &App, p: &PathBuf, identity: &str, b: &Value) -> Result<Val
     let mut v = json!({"repo":id,"path":p.file_name().unwrap().to_string_lossy(),"identity":identity,"branch":head,"status":status,"request":b});
     let clean = !status.lines().any(|s| !s.starts_with('#'));
     match op {
+        "noreply" => {
+            protect(a, id, head)?;
+            let (name,email)=author(a,identity)?;
+            if !identity.starts_with("GitHub:") || !email.ends_with("@users.noreply.github.com")
+                || target != head || field("plan").is_empty() {
+                return Err("Compte GitHub, branche et liste de commits requis".into());
+            }
+            v["author"]=json!(name);
+            v["email"]=json!(email);
+        }
         "rebase" => {
             protect(a, id, head)?;
             if !clean {

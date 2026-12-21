@@ -232,6 +232,20 @@ fn command_error(args: &[&str], stderr: &[u8], code: Option<i32>) -> String {
     };
     let message = String::from_utf8_lossy(stderr).to_ascii_lowercase();
     let causes = [
+        ("gh007", "GH007 · GitHub protège une adresse privée dans les commits. Vérifier les adresses des auteurs avant de republier."),
+        ("gh013", "GH013 · Une règle du dépôt GitHub bloque cette branche. Consulter les règles du dépôt."),
+        ("gh006", "GH006 · Branche protégée sur GitHub."),
+        ("gh001", "GH001 · Un fichier dépasse la limite de taille de GitHub."),
+        ("push protection", "Protection GitHub · un secret potentiel a été détecté dans les commits."),
+        ("refusing to allow", "Le fournisseur refuse cette modification avec les autorisations du compte."),
+        ("non-fast-forward", "Historique divergent. Vérifier la branche distante."),
+        ("stale info", "La branche distante a changé depuis la préparation du push."),
+        ("cannot lock ref", "Impossible de verrouiller la référence de branche."),
+        ("pre-receive hook declined", "Le serveur a refusé la publication via son contrôle de réception."),
+        ("remote rejected", "Le serveur a refusé la mise à jour de la référence distante."),
+        ("rpc failed", "Échec du transfert HTTP. Vérifier la connexion et la branche distante."),
+        ("unexpected disconnect", "Connexion interrompue pendant le transfert."),
+        ("src refspec", "La référence source est introuvable."),
         ("error setting certificate", "fichier de certificats introuvable"),
         ("ca certificate", "autorités de certification indisponibles"),
         ("certificate", "certificat TLS non vérifié"),
@@ -254,14 +268,15 @@ fn command_error(args: &[&str], stderr: &[u8], code: Option<i32>) -> String {
         ("cannot spawn", "exécutable auxiliaire inaccessible"),
         ("not allowed", "protocole interdit"),
         ("redirect", "redirection refusée"),
-        ("stale info", "branche distante modifiée"),
         ("unknown option", "option Git inconnue"),
         ("usage:", "syntaxe Git non prise en charge"),
         ("http/2", "erreur de protocole HTTP/2"),
         ("unable to access", "accès HTTPS impossible"),
     ];
     let cause = causes.iter().find(|(key, _)| message.contains(key))
-        .map(|pair| pair.1).unwrap_or("commande refusée ou dépôt invalide");
+        .map(|pair| pair.1).unwrap_or(if op == "push" {
+            "Échec du push sans motif reconnu. Vérifier la branche distante avant toute nouvelle demande."
+        } else { "commande refusée ou dépôt invalide" });
     format!("Git {op} (code {}) : {cause}", code.unwrap_or(-1))
 }
 
@@ -272,6 +287,12 @@ fn storage(_: rusqlite::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn push_diagnostic() {
+        let e = command_error(&["push"], b"remote: GH007: private email x@example.org\n[remote rejected]", Some(1));
+        assert!(e.contains("GH007") && !e.contains("example.org"));
+        assert!(command_error(&["push"], b"[rejected] (stale info)", Some(1)).contains("changé"));
+    }
     #[test]
     fn remote_errors_hide_credentials() {
         let error = command_error(&["ls-remote","secret"], b"fatal: https://secret@host: SSL certificate problem", Some(128));

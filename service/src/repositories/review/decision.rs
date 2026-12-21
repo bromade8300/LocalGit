@@ -99,6 +99,12 @@ pub async fn desktop(a: &App, b: Value) -> Result<Value, String> {
 
 pub(super) async fn execute_running(a: &App, id: i64, p: &PathBuf, view: &Value, reviewed: bool) -> Result<Value, String> {
     let result = perform(a, p, view, reviewed).await;
+    if let Err(message) = &result {
+        if reviewed && view["request"]["operation"] == "push" && message.starts_with("Git push (code ") {
+            let _ = a.db.lock().unwrap().execute(
+                "INSERT OR REPLACE INTO push_errors(review,message) VALUES(?,?)", params![id,message]);
+        }
+    }
     let result_state = transition(
         a,
         id,
@@ -118,6 +124,7 @@ async fn perform(a: &App, p: &PathBuf, v: &Value, reviewed: bool) -> Result<(), 
     let target = b["target"].as_str().unwrap_or_default();
     let tip = v["tip"].as_str().unwrap_or_default();
     match b["operation"].as_str().unwrap_or_default() {
+        "noreply" => noreply::rewrite(p,v).await?,
         "rebase" => rebase::apply(a, p, v).await?,
         "merge" => {
             let mut cmd = command();

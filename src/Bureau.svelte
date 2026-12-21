@@ -1,4 +1,5 @@
 <script lang="ts">
+ import PushReview from './PushReview.svelte'
  import {onMount} from 'svelte'
  import {invoke} from '@tauri-apps/api/core'
  let {pending}:{pending:any[]}=$props()
@@ -311,7 +312,11 @@ let recents=$state<number[]>(JSON.parse(localStorage.getItem('recent')||'[]'))
    await request({operation:'commit',message:title+(body?'\n\n'+body:''),file:staged?'':selected,blocks:staged?'':[...blocks].sort((a,b)=>a-b).join(',')})
  }
  async function decide(approve:boolean){
-   const result=await api('decide',{id:view.id,digest:view.digest,approve})
+   const result=await api('decide',{id:view.id,digest:view.digest,approve}).catch(async e=>{
+     const status=await api('request_status',{id:view.id}).catch(()=>null)
+     view.failure=status?.state==='failed'?'Échec du push':status?.state==='invalidated'?'Demande périmée':'Décision à vérifier'
+     throw Error(status?.reason||String(e))
+   })
    dlg.close();info=result.state==='completed'?'Opération terminée':'Demande refusée'
    if(approve)await catalog()
  }
@@ -445,7 +450,7 @@ let recents=$state<number[]>(JSON.parse(localStorage.getItem('recent')||'[]'))
 </div>
 <footer>{@render branch()}{summary.branch||'—'} · {repo?.identity||'Local'}<div class="grow"></div><span class:minus={error} role="status">{error||(busy?'Chargement…':info||'')}</span></footer>
 <dialog oncancel={e=>{if(busy)e.preventDefault()}} bind:this={dlg} inert={busy}>
- <h2>{panel}</h2>
+ {#if panel!=='Validation'||view.view.request.operation!=='push'}<h2>{panel}</h2>{/if}
  {#if panel==='Ajouter'}
  <div class="modes"><button class:on={form.action==='repo_create'} onclick={()=>form.action='repo_create'}>Créer</button><button class:on={form.action==='repo_import'} onclick={()=>{form.action='repo_import';rescan()}}>Importer</button><button class:on={form.action==='repo_clone'} onclick={()=>{form.action='repo_clone';form.branch='';form.identity=accounts[0]?.identity||''}}>Cloner</button></div>
  <label>Dossier (relatif à la racine ou absolu)<span class="pick"><input list="candidates" bind:value={form.name} oninput={rescan}/><button type="button" class="browse" aria-label="Parcourir" title="Parcourir" onclick={()=>task(()=>pick('name',true,true))}><svg viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></svg></button></span></label>
@@ -569,15 +574,19 @@ let recents=$state<number[]>(JSON.parse(localStorage.getItem('recent')||'[]'))
  {#each pending as r}<button onclick={()=>task(()=>review(r.id))}>#{r.id} · {r.operation} · {repos.find(x=>x.id===r.repo)?.name}</button>{:else}Aucune demande en attente.{/each}
  {:else if panel==='Validation'}
  {@const v=view.view}
+ {#if v.request.operation==='push'}
+ {#key view.id}<PushReview {v} id={view.id} failure={view.failure} login={accounts.find(a=>a.identity===v.identity)?.login||v.identity}/>{/key}
+ {:else}
  <b>{v.path} · {v.branch} · {v.identity}</b>
  {#if v.destination}<p>{v.destination} · {v.branch} → {v.target}</p>{/if}
  <p>{v.request.operation} {v.request.target||''} {v.author||''} {v.email||''}</p>
  {#if v.phase}<p>{v.phase} · {v.base}</p><p>{v.committer||''} {v.committerEmail||''}</p><pre>{v.message||''}</pre>{/if}
  <pre>{v.request.message||''}{'\n'}{v.commits||''}{'\n'}{v.request.file||''}{'\n'}{v.diff}</pre>
  {/if}
+ {/if}
  {#if error}<p class="minus" role="alert">{error}</p>{/if}
  <div class="row end"><button onclick={()=>dlg.close()}>Fermer</button>
- {#if panel==='Validation'}<button disabled={busy} onclick={()=>task(()=>decide(false))}>Refuser</button><button disabled={busy} class="primary" onclick={()=>task(()=>decide(true))}>Autoriser cette opération</button>
+ {#if panel==='Validation'}{#if !view.failure}<button disabled={busy} onclick={()=>task(()=>decide(false))}>Refuser</button><button disabled={busy} class="primary" onclick={()=>task(()=>decide(true))}>{view.view.request.operation==='push'?'Autoriser le push':'Autoriser cette opération'}</button>{/if}
  {:else if panel==='Branches'}<button class="primary" disabled={busy} onclick={()=>task(branchAction)}>{form.operation==='reset'?'Exécuter le reset dur':'Exécuter maintenant'}</button>
  {:else if panel==='Connexion'&&login}<button onclick={()=>{stopLogin();login=null;dlg.close()}}>Annuler</button>{#if login.state==='ready'}<button class="primary" disabled={busy} onclick={()=>task(confirmLogin)}>Enregistrer ce compte</button>{:else if login.state!=='pending'}<button class="primary" disabled={busy||(login.method==='pat'&&!login.token.trim())||(login.method==='oauth'&&login.state==='client'&&!login.client.trim())} onclick={()=>task(async()=>{try{await startLogin()}catch(e){login={...login,state:login.state==='client'?'client':'error',error:String(e)}}})}>Continuer</button>{/if}
  {:else if !(form.action==='repo_import'&&report&&!batch&&!form.name.trim())&&panel!=='Demandes'&&panel!=='Dépôts'&&!(panel==='Compte'&&(!repo||account))}<button class="primary" disabled={form.action==='repo_import'&&!batch&&!form.name.trim()} onclick={()=>task(save)}>{batch?(checked.every(p=>report?.errors[p])?'Réessayer':'Importer')+' ('+checked.length+')':panel==='Destination'&&form.publish?'Créer le dépôt distant':panel==='Clé SSH'&&!form.fingerprint?'Vérifier':'Enregistrer'}</button>{/if}</div>

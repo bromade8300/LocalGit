@@ -7,7 +7,11 @@ use windows_sys::Win32::Security::Credentials::*;
 pub fn migrate(db: &Connection) -> rusqlite::Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS accounts(identity TEXT PRIMARY KEY,provider TEXT NOT NULL,login TEXT NOT NULL,vault TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS destinations(repo INTEGER PRIMARY KEY,identity TEXT NOT NULL,url TEXT NOT NULL);
- CREATE TABLE IF NOT EXISTS keys(identity TEXT PRIMARY KEY,path TEXT NOT NULL,fingerprint TEXT NOT NULL);")
+ CREATE TABLE IF NOT EXISTS keys(identity TEXT PRIMARY KEY,path TEXT NOT NULL,fingerprint TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS authors(identity TEXT PRIMARY KEY,name TEXT NOT NULL,email TEXT NOT NULL);
+ UPDATE authors SET email=substr(authors.identity,8)||'+'||accounts.login||'@users.noreply.github.com'
+ FROM accounts WHERE accounts.identity=authors.identity AND accounts.provider='GitHub'
+ AND accounts.identity LIKE 'GitHub:%' AND length(accounts.login)>0;")
 }
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
@@ -152,16 +156,7 @@ impl Account {
             .ok_or("Nom absent")?;
         let provider = if self.github { "GitHub" } else { "GitLab" };
         let email = if self.github {
-            let emails = self.api("user/emails", None)?;
-            emails
-                .as_array()
-                .and_then(|v| {
-                    v.iter()
-                        .find(|e| e["verified"] == true && e["primary"] == true)
-                })
-                .and_then(|e| e["email"].as_str())
-                .map(String::from)
-                .unwrap_or_else(|| format!("{id}+{login}@users.noreply.github.com"))
+            format!("{id}+{login}@users.noreply.github.com")
         } else {
             user["commit_email"]
                 .as_str()

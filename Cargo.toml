@@ -1,0 +1,7 @@
+[workspace]
+members=["service","desktop","mcp","client"]
+resolver="2"
+[profile.dev]
+debug=0
+[profile.delivery]
+inherits="dev"

@@ -1,0 +1,2 @@
+La référence graphique validée pour P2 est [Bureau](Bureau.html). Les comparaisons Playwright utilisent les vues initiale et historique à 1440 × 900. Le client conserve la mention de simulation et signale une perte de connexion dans l’en-tête.
+Pour le MVP, conserver la référence Bureau.html déjà validée, conformément au choix confirmé le 14 décembre 2026. Les trois variantes dans mvp/ restent des explorations séparées.

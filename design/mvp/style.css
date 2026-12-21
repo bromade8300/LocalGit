@@ -1,0 +1,49 @@
+*{box-sizing:border-box}
+body{margin:0;--paper:#fff;--bg:#f4f7fc;--line:#dbe3f1;--ink:#172a47;--muted:#546780;--accent:#205bea;--soft:#e6eeff;--green:#006844;--add:#e6f8ef;--del:#ffeceb;--red:#a43235;font:14px 'Segoe UI',sans-serif;color:var(--ink);background:var(--paper)}
+header,nav,footer,.row,.tabs,.bar{display:flex;align-items:center;gap:12px}
+header,nav,footer,.bar{border-bottom:1px solid var(--line);padding:0 20px}
+header{height:56px}nav{height:54px}.brand{font-size:18px;letter-spacing:-.7px}.logo{background:var(--accent);color:white;padding:7px;border-radius:10px}
+svg{width:17px;height:17px;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.grow{flex:1}
+button,input,select{font:inherit;color:inherit;padding:9px 12px;border:1px solid transparent;border-radius:6px;background:none;min-width:0}
+input,select{border-color:var(--line);background:var(--paper)}
+button{cursor:pointer;display:inline-flex;align-items:center;gap:7px;transition:background .15s}
+button:hover,.on{background:var(--soft);color:var(--accent)}
+.primary,.primary:hover{color:white;background:var(--accent);font-weight:600}.primary:hover{filter:brightness(.92)}
+main{display:grid;grid-template-columns:244px minmax(0,1fr) 324px;height:calc(100vh - 141px);min-height:580px}
+aside,article,section{overflow:auto;min-width:0}
+aside{background:var(--bg);padding:16px 12px;border-right:1px solid var(--line)}
+aside button{width:100%;text-align:left;padding:12px;gap:12px}
+small,.muted,label{font-size:12px;color:var(--muted)}
+small{display:block;margin-top:4px;font-weight:400}
+aside input{width:100%}h4{letter-spacing:1.1px;font-size:11px;text-transform:uppercase;color:var(--muted);margin:24px 12px 10px}
+h2{font-size:19px;margin:0 0 14px;letter-spacing:-.4px}
+section{padding:22px;border-left:1px solid var(--line)}
+.file{width:100%}section input,section select{width:100%;margin:7px 0 14px}
+section .primary{justify-content:center;width:100%;margin-top:16px}
+.bar{height:58px}.tabs{gap:0}.tabs button{font-size:13px}
+article{padding:0 20px}.bar{margin:0 -20px}.block{display:flex;align-items:center;gap:12px;padding:12px;background:var(--bg);margin-top:18px;font:13px Consolas,monospace}
+input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px}
+pre{margin:0;line-height:26px;font:14px/26px Consolas,monospace;overflow:auto}
+pre div{min-width:max-content}pre span{display:inline-block;width:50px;text-align:right;padding-right:14px;color:var(--muted);user-select:none}
+.add{color:var(--green);background:var(--add)}.del{color:var(--red);background:var(--del)}
+hr{border:none;border-top:1px solid var(--line);margin:20px 0}
+footer{height:31px;background:var(--bg);font-size:12px;border-top:1px solid var(--line)}
+dialog{background:var(--paper);color:inherit;border:1px solid var(--line);border-radius:12px;padding:26px;width:580px;box-shadow:0 20px 80px #09173530}
+dialog::backdrop{background:#0d192d55}dialog p{line-height:1.6}dialog input{width:100%;margin:10px 0}
+table{width:100%;border-collapse:collapse;text-align:left}td,th{padding:14px 8px;border-bottom:1px solid var(--line)}th{font-size:12px;color:var(--muted)}
+.atelier{--paper:#172026;--bg:#10181d;--line:#34444d;--ink:#e0e9ed;--muted:#a1b3bd;--accent:#147969;--soft:#24463f;--green:#94ecc5;--add:#193b32;--red:#ffb5a7;--del:#442e32;font-size:13px}
+.atelier .on,.atelier button:hover{color:#92efcd}
+.atelier main{grid-template-columns:215px 290px minmax(0,1fr)}
+.atelier section{grid-column:2;grid-row:1;background:var(--bg);padding:18px}
+.atelier article{grid-column:3;grid-row:1;border-left:1px solid var(--line)}
+.atelier pre{font-size:13px;line-height:23px}
+.atelier button,.atelier input{border-radius:3px}
+.revue{--accent:#80401e;--ink:#342b25;--muted:#766657;--bg:#f7f5ef;--line:#e4ddd2;--soft:#f4e7d8}
+.revue main{grid-template-columns:minmax(0,1fr) 365px;grid-template-rows:66px 1fr}
+.revue aside{grid-column:1/-1;display:flex;gap:8px;align-items:center;padding:0 22px;border-bottom:1px solid var(--line)}
+.revue aside h4,.revue aside input,.revue aside small,.revue aside button:last-child{display:none}
+.revue aside button{width:auto}.revue h2,.revue .brand{font:600 24px Georgia,serif}.revue article{padding:0 5vw}
+.revue section{background:var(--bg);padding:32px}
+@media(max-width:1150px){main{grid-template-columns:190px minmax(0,1fr) 270px}nav,header{gap:2px;padding:0 10px}.bar{gap:4px}.tabs button{padding:6px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}

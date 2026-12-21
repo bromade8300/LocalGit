@@ -1,0 +1,12 @@
+[package]
+name="localgit-desktop"
+version="0.1.0"
+edition="2021"
+[dependencies]
+tungstenite="0.29"
+localgit-client={path="../client"}
+serde_json="1"
+tauri="2"
+rfd="0.15"
+[build-dependencies]
+tauri-build="2"

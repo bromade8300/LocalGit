@@ -1,0 +1,25 @@
+{
+  "productName": "LocalGit",
+  "version": "0.1.0",
+  "identifier": "fr.localgit.desktop",
+  "build": {
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "LocalGit · Bureau",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 1060,
+        "minHeight": 680
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; script-src 'self'; script-src-attr 'unsafe-inline'"
+    }
+  },
+  "bundle": {
+    "active": false
+  }
+}

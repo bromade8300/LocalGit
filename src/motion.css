@@ -1,0 +1,58 @@
+@media (prefers-reduced-motion: no-preference) {
+  /* Le volet garde sa largeur pendant que les fichiers récupèrent la place. */
+  body .grid:not(.sizing) {
+    transition: grid-template-columns 220ms cubic-bezier(.22,.7,.25,1);
+  }
+  .rail nav {
+    transition: transform 220ms cubic-bezier(.22,.7,.25,1);
+  }
+  /* Branches : dévoiler les lignes depuis le bouton, sans étirer le texte. */
+  #branchMenu {
+    clip-path: inset(-32px -36px -42px round 10px);
+    transition: clip-path 175ms cubic-bezier(.2,.7,.25,1), display 175ms allow-discrete;
+  }
+  #branchMenu[hidden] {
+    clip-path: inset(0 -36px 100% round 10px);
+    pointer-events: none;
+    transition-duration: 115ms;
+  }
+  @starting-style {
+    #branchMenu:not([hidden]) {
+      clip-path: inset(0 -36px 100% round 10px);
+    }
+  }
+
+  /* Dialogues : garder les champs fixes pendant le changement de contexte. */
+  dialog, dialog::backdrop {
+    opacity: 0;
+    transition: opacity 115ms ease-out, display 115ms allow-discrete, overlay 115ms allow-discrete;
+  }
+  dialog[open], dialog[open]::backdrop {
+    opacity: 1;
+    transition-duration: 155ms;
+  }
+  @starting-style {
+    dialog[open], dialog[open]::backdrop { opacity: 0; }
+  }
+
+  /* Onglets : seul le trait se déplace entre les deux positions mesurées. */
+  .files .tabs button[aria-selected="true"] {
+    position: relative;
+    box-shadow: none;
+  }
+  .files .tabs button[aria-selected="true"]::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 2px;
+    background: var(--a);
+    transform-origin: left center;
+  }
+
+  /* Notifications : lecture immédiate, puis disparition douce. */
+  #toast[hidden] {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 190ms ease-in, display 190ms allow-discrete;
+  }
+}

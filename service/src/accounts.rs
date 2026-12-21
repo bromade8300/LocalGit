@@ -32,6 +32,9 @@ fn write(key: &str, token: &str) -> Result<(), String> {
     if ok == 0 {
         return Err("Écriture dans le coffre Windows refusée".into());
     }
+    if read(key)? != token {
+        return Err("Le coffre Windows n’a pas conservé le jeton fourni".into());
+    }
     Ok(())
 }
 fn read(key: &str) -> Result<String, String> {
@@ -64,6 +67,9 @@ fn agent() -> ureq::Agent {
 }
 fn response(r: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Value, String> {
     let mut r = r.map_err(|_| "Fournisseur inaccessible")?;
+    if r.status().as_u16() == 401 {
+        return Err("HTTP 401 · Identifiant refusé. Reconnecter le compte dans LocalGit.".into());
+    }
     if !r.status().is_success() {
         return Err(format!(
             "Fournisseur HTTP {}. Vérifier la connexion, les droits et la destination.",
@@ -382,6 +388,17 @@ pub fn desktop(a: &App, b: &Value) -> Result<Value, String> {
     let op = b["action"].as_str().unwrap_or_default();
     let flow_id = b["flow"].as_str().unwrap_or_default().to_owned();
     match op {
+        "account_check" => {
+            let identity = b["identity"].as_str().ok_or("Compte requis")?;
+            let account = Account::load(a, identity)?;
+            let user = account.api("user", None)?;
+            let id = user["id"].as_u64().ok_or("Réponse sans identifiant")?;
+            let provider = if account.github { "GitHub" } else { "GitLab" };
+            if identity != format!("{provider}:{id}") {
+                return Err("Le jeton correspond à un autre compte".into());
+            }
+            Ok(json!({"identity":identity,"verified":true}))
+        }
         "account_start" => {
             let github = match b["provider"].as_str() {
                 Some("GitHub") => true,
@@ -487,6 +504,9 @@ pub fn desktop(a: &App, b: &Value) -> Result<Value, String> {
             };
             let provider = if f.github { "GitHub" } else { "GitLab" };
             let id = profile["identity"].as_str().ok_or("Profil invalide")?;
+            if b["expected"].as_str().is_some_and(|expected| expected != id) {
+                return Err("Compte différent. Recommencer avec le compte attendu.".into());
+            }
             let vault = format!("LocalGit/{id}");
             let mut db = a.db.lock().unwrap();
             let tx = db.transaction().map_err(|e| format!("Catalogue inaccessible : {e}"))?;

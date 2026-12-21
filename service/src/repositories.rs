@@ -215,12 +215,54 @@ async fn raw(
     .map_err(|_| "Délai Git dépassé")?
     .map_err(|_| "Git indisponible")?;
     if !out.status.success() {
-        return Err("Commande Git refusée ou dépôt invalide".into());
+        return Err(command_error(args, &out.stderr, out.status.code()));
     }
     if out.stdout.len() > 2_000_000 {
         return Err("Résultat supérieur à 2 Mo".into());
     }
     Ok(out.stdout)
+}
+
+// Never pass stderr through to the UI. It can contain credentials and URLs.
+fn command_error(args: &[&str], stderr: &[u8], code: Option<i32>) -> String {
+    let op = match args.first().copied() {
+        Some(op @ ("ls-remote" | "push" | "fetch" | "clone" | "remote" |
+            "diff" | "hash-object" | "log" | "rev-parse" | "commit")) => op,
+        _ => "opération locale",
+    };
+    let message = String::from_utf8_lossy(stderr).to_ascii_lowercase();
+    let causes = [
+        ("error setting certificate", "fichier de certificats introuvable"),
+        ("ca certificate", "autorités de certification indisponibles"),
+        ("certificate", "certificat TLS non vérifié"),
+        ("schannel", "échec TLS Windows"),
+        ("ssl", "connexion TLS refusée"),
+        ("could not resolve", "résolution DNS impossible"),
+        ("failed to connect", "connexion impossible"),
+        ("proxy", "connexion au proxy impossible"),
+        ("repository not found", "dépôt introuvable ou inaccessible au compte"),
+        ("authentication failed", "authentification refusée"),
+        ("could not read username", "identifiants non acceptés"),
+        ("terminal prompts disabled", "authentification interactive demandée"),
+        ("403", "accès refusé par le serveur"),
+        ("401", "identifiants refusés"),
+        ("permission denied", "accès refusé"),
+        ("config value", "valeur de configuration Git manquante"),
+        ("config key", "clé de configuration Git invalide"),
+        ("bad config", "configuration Git invalide"),
+        ("not a git command", "composant Git manquant"),
+        ("cannot spawn", "exécutable auxiliaire inaccessible"),
+        ("not allowed", "protocole interdit"),
+        ("redirect", "redirection refusée"),
+        ("stale info", "branche distante modifiée"),
+        ("unknown option", "option Git inconnue"),
+        ("usage:", "syntaxe Git non prise en charge"),
+        ("http/2", "erreur de protocole HTTP/2"),
+        ("unable to access", "accès HTTPS impossible"),
+    ];
+    let cause = causes.iter().find(|(key, _)| message.contains(key))
+        .map(|pair| pair.1).unwrap_or("commande refusée ou dépôt invalide");
+    format!("Git {op} (code {}) : {cause}", code.unwrap_or(-1))
 }
 
 fn storage(_: rusqlite::Error) -> String {
@@ -230,6 +272,13 @@ fn storage(_: rusqlite::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn remote_errors_hide_credentials() {
+        let error = command_error(&["ls-remote","secret"], b"fatal: https://secret@host: SSL certificate problem", Some(128));
+        assert!(error.contains("certificat TLS"));
+        assert!(!error.contains("secret"));
+        assert!(!command_error(&["secret"], b"secret", None).contains("secret"));
+    }
     async fn verify(name: &str, email: &str) {
         for role in ["AUTHOR", "COMMITTER"] {
             let mut cmd = command();
@@ -508,6 +557,7 @@ pub async fn handle(
                 | "ssh_key"
                 | "associate"
                 | "account_start"
+                | "account_check"
                 | "account_poll"
                 | "account_confirm"
                 | "account_cancel"

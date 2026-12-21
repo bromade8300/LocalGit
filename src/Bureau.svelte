@@ -129,6 +129,30 @@ let recents=$state<number[]>(JSON.parse(localStorage.getItem('recent')||'[]'))
  function settings(){show('Préférences',{mode:'inherit',minutes:5,...repo.settings,action:'repo_settings',id:repo.id})}
  let login=$state<any>(null),timer:any=0
  function stopLogin(){clearTimeout(timer);if(login?.flow&&login.state!=='done')api('account_cancel',{flow:login.flow}).catch(()=>{})}
+ let checks=$state<Record<string,string>>({})
+ let generation=0
+ async function checkAccount(identity:string,request:number){
+   checks[identity]='Vérification…'
+   try{
+     const result=await api('account_check',{identity})
+     if(request===generation)checks[identity]=result.verified?'Connexion vérifiée':'Non vérifié'
+   }catch(e){
+     if(request===generation)checks[identity]=String(e).includes('401')?'Identifiant refusé (401)':String(e)
+   }
+ }
+ function showAccounts(){
+   show('Compte',{action:'author',identity:repo?.identity})
+   const request=++generation
+   for(const a of accounts)void checkAccount(a.identity,request)
+ }
+ async function reconnect(a:any){
+   connect()
+   login.provider=a.provider
+   login.expected=a.identity
+   login.expectedLogin=a.login
+   login.method='oauth'
+   await startLogin()
+ }
  function connect(){
    stopLogin()
    login={state:'choose',provider,method,token:'',client:'',error:''}
@@ -150,10 +174,11 @@ let recents=$state<number[]>(JSON.parse(localStorage.getItem('recent')||'[]'))
    },2000)
  }
  async function confirmLogin(){
-   await api('account_confirm',{flow:login.flow})
+   if(login.expected&&login.profile.identity!==login.expected)throw Error('Reconnecter '+login.expectedLogin+' avec le bon compte.')
+   await api('account_confirm',{flow:login.flow,expected:login.expected})
    login={...login,state:'done'}
    accounts=(await api('account_list')).accounts
-   info='Compte '+login.profile.login+' ajouté'
+   info='Compte '+login.profile.login+(login.expected?' reconnecté':' ajouté')
    dlg.close();login=null
  }
  async function loadProjects(more=false){
@@ -338,7 +363,7 @@ let recents=$state<number[]>(JSON.parse(localStorage.getItem('recent')||'[]'))
  <button onclick={()=>task(()=>sync('push'))}>{@render icon('M12 20V4m-7 7 7-7 7 7')}Push {summary.ahead||''}</button>
  {/if}
  {#if pending.length}<button class="on" onclick={()=>show('Demandes')}>{@render icon('M8 6l-6 6 6 6m8-12 6 6-6 6M14 3l-4 18')}Codex · {pending.length}</button>{/if}
- <button onclick={()=>show('Compte',{action:'author',identity:repo?.identity})}><span class="avatar">{avatar||'?'}</span>{authorLabel}</button>
+ <button onclick={showAccounts}><span class="avatar">{avatar||'?'}</span>{authorLabel}</button>
 </div>
 <div class="grid live" class:past={history} class:folded class:sizing={!!drag} style:--sidebar={sidebar?sidebar+'px':null} style:--files={filesWidth?filesWidth+'px':null} inert={busy}>
  <div class="rail">
@@ -459,17 +484,19 @@ let recents=$state<number[]>(JSON.parse(localStorage.getItem('recent')||'[]'))
  <label>Nom de l’auteur<input bind:value={form.name}/></label><label>Adresse de commit<input bind:value={form.email}/></label>
  <button onclick={settings}>Réglages du dépôt</button>
  {/if}
- <h3 class="cap">Comptes connectés · {accounts.length}</h3>
+ <h3 class="cap">Comptes enregistrés · {accounts.length}</h3>
  <ul class="accts">
  {#each accounts as a}<li class="acct" class:on={a.identity===repo?.identity}>
   <span class="avatar">{(a.login||'?').slice(0,2).toUpperCase()}</span>
-  <div class="grow"><b>{a.login}</b><small>{a.email}</small></div>
-  <span class="badge">{a.provider}</span>
-  {#if repo&&a.identity!==repo.identity}<button onclick={()=>show('Changer le compte',{action:'associate',id:repo.id,identity:a.identity})}>Associer</button>{:else if repo}<span class="badge ok">Actif</span>{/if}
+  <div class="grow"><b>{a.login}</b><small>{a.email}</small><small class:minus={checks[a.identity]?.includes('401')}>{checks[a.identity]||'Non vérifié'}</small></div>
+  <span class="badge" class:ok={checks[a.identity]==='Connexion vérifiée'}>{a.provider}</span>
+  {#if repo&&a.identity!==repo.identity}<button onclick={()=>show('Changer le compte',{action:'associate',id:repo.id,identity:a.identity})}>Associer</button>{:else if repo}<span class="badge">Associé</span>{/if}
+  <button disabled={busy} onclick={()=>task(()=>reconnect(a))}>Reconnecter via OAuth</button>
  </li>{:else}<li class="empty">Aucun compte connecté.</li>{/each}
  <li><button class="addacct" onclick={connect}>＋ Ajouter un compte GitHub ou GitLab</button></li>
  </ul>
  {:else if panel==='Connexion'&&login}
+ {#if login.expected}<p>Reconnexion de {login.expectedLogin} sur {login.provider}</p>{/if}
  {#if login.state==='choose'||login.state==='client'||login.state==='error'}
  <div class="modes"><button class:on={login.provider==='GitHub'} onclick={()=>login.provider='GitHub'}>GitHub</button><button class:on={login.provider==='GitLab'} onclick={()=>login.provider='GitLab'}>GitLab</button></div>
  <div class="modes"><button class:on={login.method==='oauth'} onclick={()=>login.method='oauth'}>Navigateur (OAuth)</button><button class:on={login.method==='pat'} onclick={()=>login.method='pat'}>Jeton personnel</button></div>

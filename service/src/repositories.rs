@@ -5,6 +5,7 @@ use discovery::scan;
 mod inspect;
 mod remote;
 pub mod review;
+mod stash;
 mod workspace;
 use rusqlite::Connection;
 use std::{path::PathBuf, process::Stdio};
@@ -227,7 +228,7 @@ async fn raw(
 fn command_error(args: &[&str], stderr: &[u8], code: Option<i32>) -> String {
     let op = match args.first().copied() {
         Some(op @ ("ls-remote" | "push" | "fetch" | "clone" | "remote" |
-            "diff" | "hash-object" | "log" | "rev-parse" | "commit")) => op,
+            "diff" | "hash-object" | "log" | "rev-parse" | "commit" | "stash")) => op,
         _ => "opération locale",
     };
     let message = String::from_utf8_lossy(stderr).to_ascii_lowercase();
@@ -499,6 +500,9 @@ async fn execute(a: Shared, b: Value) -> Result<Value, String> {
             .map_err(|_| "Dépôt inconnu")?;
     let path = PathBuf::from(p);
     check(&path)?;
+    if op == "repo_pr_create" {
+        return remote::pull_request::create(&a, id, &path, &identity, &b).await;
+    }
     if op == "repo_bind" {
         let args = json!({"project":b["project"],"ssh":b["ssh"] == true,
             "publish":b["create_private"] == true,"private":true});
@@ -519,6 +523,9 @@ async fn execute(a: Shared, b: Value) -> Result<Value, String> {
     }
     if op == "repo_fetch" || op == "repo_pull" {
         return remote::sync(&a, id, &path, &identity, op == "repo_pull").await;
+    }
+    if op == "repo_stash_list" || op == "repo_stash_show" {
+        return stash::read(&path, id, &b).await;
     }
     if op == "request_operation" {
         return review::request(&a, &path, &identity, b).await;
@@ -627,6 +634,7 @@ pub async fn handle(
         Some(
             "repo_create"
                 | "repo_init"
+                | "repo_pr_create"
                 | "repo_bind"
                 | "repo_stage_all"
                 | "repo_import"

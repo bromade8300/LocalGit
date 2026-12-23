@@ -4,6 +4,7 @@ $ErrorActionPreference='Stop'
 $notifier=[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('fr.localgit.desktop')
 $seen=@{}
 $profilePath=Join-Path $env:LOCALAPPDATA 'LocalGit'
+if(Test-Path (Join-Path $PSScriptRoot 'use-portable-profile')) { $profilePath += '-Portable' }
 $nextCheck=Get-Date
 while($true){
     try{

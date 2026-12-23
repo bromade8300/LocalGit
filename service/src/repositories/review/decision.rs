@@ -33,6 +33,7 @@ fn transition(a: &App, id: i64, from: &str, to: &str) -> Result<Value, String> {
     if n != 1 {
         return Err("Demande déjà traitée".into());
     }
+    PREVIEWS.lock().unwrap().retain(|entry| entry.0 != id);
     a.events.send_modify(|v| *v += 1);
     Ok(json!({"id":id,"state":to}))
 }
@@ -79,6 +80,14 @@ pub async fn desktop(a: &App, b: Value) -> Result<Value, String> {
  "SELECT body,digest,path,identity FROM reviews JOIN repositories ON repo=repositories.id WHERE reviews.id=? AND state='pending'",[id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).map_err(|_|"Demande absente ou traitée")?;
     let p = PathBuf::from(p);
     check(&p)?;
+    if b["action"] == "review" {
+        let entries = PREVIEWS.lock().unwrap();
+        if let Some((_, _, view)) = entries.iter().find(|(key, digest, _)| {
+            *key == id && digest == &hash
+        }) {
+            return Ok(json!({"id":id,"view":view,"digest":hash}));
+        }
+    }
     let req = serde_json::from_str(&body).map_err(|_| "Requête illisible")?;
     let view = match snapshot(a, &p, &identity, &req).await {
         Ok(v) if digest(&p, &v).await? == hash => v,
@@ -88,6 +97,7 @@ pub async fn desktop(a: &App, b: Value) -> Result<Value, String> {
         }
     };
     if b["action"] == "review" {
+        remember(id, &hash, view.clone());
         return Ok(json!({"id":id,"view":view,"digest":hash}));
     }
     if b["approve"] != true || b["digest"] != hash {
@@ -124,6 +134,7 @@ async fn perform(a: &App, p: &PathBuf, v: &Value, reviewed: bool) -> Result<(), 
     let target = b["target"].as_str().unwrap_or_default();
     let tip = v["tip"].as_str().unwrap_or_default();
     match b["operation"].as_str().unwrap_or_default() {
+        "stash_push" | "stash_apply" | "stash_pop" | "stash_drop" => stash::perform(p, v).await?,
         "noreply" => noreply::rewrite(p,v).await?,
         "rebase" => rebase::apply(a, p, v).await?,
         "merge" => {

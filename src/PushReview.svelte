@@ -21,6 +21,7 @@
 <section class="push">
  <header><span class="mark"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V3m-6 6 6-6 6 6M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></svg></span>
  <div><h2>Vérifier le push</h2><small>{v.path} · {login}</small></div><span class="pending" class:failed={failure}>{failure||'En attente'} · #{id}</span></header>
+ <small>Aperçu à la création de la demande. LocalGit revérifie les données avant l’envoi.</small>
  <div class="route">
  <div><small>Branche locale</small><strong>{@render branch()}{v.branch}</strong></div>
  <span class="arrow">→</span>

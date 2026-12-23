@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LocalGit · Prototype</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<div class="atm" aria-hidden="true">
+ <div class="layer on" data-hue="atelier"></div>
+ <div class="layer" data-hue="historique"></div>
+ <div class="layer" data-hue="depots"></div>
+ <div class="layer" data-hue="validations"></div>
+ <div class="layer" data-hue="comptes"></div>
+</div>
+<header class="top" id="top">
+ <button class="pill repo" data-act="switch" data-mode="repo" aria-haspopup="dialog" aria-label="Changer de dépôt">
+  <span class="dot-ico" id="repoIco"></span>
+  <span class="repo-txt"><b id="repoName">LocalGit</b><small id="branchName">test/localgit</small></span>
+  <span id="repoChev"></span>
+ </button>
+ <nav class="capsule" id="capsule" aria-label="Navigation principale"><span class="ind" aria-hidden="true"></span></nav>
+ <div class="right">
+  <span class="proto-tag">Prototype · données simulées</span>
+  <button class="circle" data-act="tab" data-id="comptes" aria-label="Comptes" id="meBtn"></button>
+ </div>
+</header>
+<main id="view" tabindex="-1"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="sheetRoot"></div>
+</body>
+</html>

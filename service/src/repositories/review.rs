@@ -5,6 +5,19 @@ mod rebase;
 pub use decision::desktop;
 use rusqlite::params;
 
+// Keep diffs out of the database. Only the display path reads this cache.
+static PREVIEWS: std::sync::Mutex<std::collections::VecDeque<(i64, String, Value)>> =
+    std::sync::Mutex::new(std::collections::VecDeque::new());
+
+fn remember(id: i64, hash: &str, view: Value) {
+    let mut entries = PREVIEWS.lock().unwrap();
+    entries.retain(|entry| entry.0 != id);
+    if entries.len() >= 4 {
+        entries.pop_front();
+    }
+    entries.push_back((id, hash.to_owned(), view));
+}
+
 pub fn migrate(db: &Connection) -> rusqlite::Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS reviews(id INTEGER PRIMARY KEY,repo INTEGER NOT NULL,body TEXT NOT NULL,digest TEXT NOT NULL,state TEXT NOT NULL,created INTEGER DEFAULT(unixepoch()));
  CREATE UNIQUE INDEX IF NOT EXISTS one_review ON reviews(repo,digest) WHERE state='pending';
@@ -169,6 +182,21 @@ async fn snapshot(a: &App, p: &PathBuf, identity: &str, b: &Value) -> Result<Val
     let mut v = json!({"repo":id,"path":p.file_name().unwrap().to_string_lossy(),"identity":identity,"branch":head,"status":status,"request":b});
     let clean = !status.lines().any(|s| !s.starts_with('#'));
     match op {
+        "stash_push" => {
+            if clean || (!b["include_untracked"].as_bool().unwrap_or(false)
+                && status.lines().all(|l| l.starts_with('#') || l.starts_with("? "))) {
+                return Err("Aucune modification à remiser".into());
+            }
+            if field("message").len() > 10000 || field("message").contains('\0') {
+                return Err("Message de stash invalide".into());
+            }
+            let (name, email) = author(a, identity)?;
+            v["author"] = json!(name);
+            v["email"] = json!(email);
+        }
+        "stash_apply" | "stash_pop" | "stash_drop" => {
+            v["selector"] = json!(stash::selector(p, target).await?);
+        }
         "noreply" => {
             protect(a, id, head)?;
             let (name,email)=author(a,identity)?;
@@ -408,6 +436,7 @@ pub async fn request(a: &App, p: &PathBuf, identity: &str, b: Value) -> Result<V
             |r| r.get(0),
         )
         .map_err(storage)?;
+    remember(id, &hash, v);
     a.events.send_modify(|n| *n += 1);
     Ok(json!({"id":id,"state":"pending"}))
 }

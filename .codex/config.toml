@@ -1,3 +1,2 @@
 [mcp_servers.localgit]
-command = 'target\delivery\localgit-mcp.exe'
-env = { LOCALGIT_PORTABLE = "1" }
+command = 'D:\Logiciels\LocalGit\localgit-mcp.exe'

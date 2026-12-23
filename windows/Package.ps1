@@ -8,7 +8,7 @@ New-Item -ItemType Directory -Path $bundle | Out-Null
 foreach($name in 'service','desktop','mcp'){
     Copy-Item -LiteralPath (Join-Path $target "release\localgit-$name.exe") -Destination $bundle
 }
-foreach($file in 'Bureau.cmd','Install.ps1','Notify.ps1','Update.ps1'){
+foreach($file in 'Bureau.cmd','Install.ps1','Notify.ps1','Update.ps1','FindGit.ps1'){
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $bundle
 }
 $hashes=@{}

@@ -1,6 +1,12 @@
 # LocalGit — Service, MCP et bureau
 
-## Installation pour l’utilisateur Windows
+## Installation en service Windows
+
+Exécuter `npm run build`, `cargo build --locked --release` puis `windows\Package.ps1`. Extraire `target\LocalGit-Windows-x64.zip` et lancer `Install.ps1` dans PowerShell administrateur sous le compte cible. Le service LocalGit démarre automatiquement sous ce compte, qui doit disposer du droit « Ouvrir une session en tant que service ».
+
+Les programmes sont dans `D:\Logiciels\LocalGit`. Si le catalogue portable existe, le fichier `use-portable-profile` indique aux programmes de continuer à utiliser ce catalogue. Si le serveur utilisateur est actif, redémarrer Windows pour prendre le relais. Pour Codex, utiliser `D:\Logiciels\LocalGit\localgit-mcp.exe` sans variable LOCALGIT_PORTABLE. Vérifier le service avec `Get-Service LocalGit`.
+
+## Installation utilisateur facultative sans service
 
 Après `build.cmd`, exécuter `powershell.exe -NoProfile -File windows\InstallUser.ps1`. Le programme vérifie la compilation et copie les exécutables dans `%LOCALAPPDATA%\Programs\LocalGit`. Le raccourci LocalGit dans `shell:startup` démarre le serveur et les notifications en arrière-plan à l’ouverture de session Windows. Ouvrir le bureau depuis le menu Démarrer. Cette installation ne crée aucun service système. Pour tester la reprise avec un profil temporaire, exécuter `node test-startup.mjs --installed`.
 
@@ -100,3 +106,26 @@ Le test lance les exécutables debug sur un profil temporaire, utilise le SDK MC
 ## Premières mesures
 
 Windows, 1440 × 900, build debug, données fictives, boucle locale, WebView2 avec diagnostic. Recherche disponible en 1,19 à 1,24 s sur deux essais après chauffe, 2,66 s au premier essai. La mesure inclut le raccordement Playwright. Environ 208 Mo privés cumulés pour le service, le bureau et WebView2 après interactions. Ce relevé dépasse la cible de 100 Mo. Refaire en release au repos sans diagnostic, avec mesure CPU, avant validation des budgets.
+
+### Stash via MCP
+
+`repo_stash_list` prend l’identifiant du dépôt et renvoie `stashes` avec `sha`, `selector` et `message`. Pour consulter le diff, appeler `repo_stash_show` avec `id` et la valeur complète de `sha` dans `target`.
+
+Les écritures passent par `request_operation` avec `id`, puis par `request_status` avec le numéro de demande.
+
+- `stash_push` accepte un `message` facultatif et `include_untracked: true` pour inclure les fichiers non suivis hors fichiers ignorés.
+- `stash_apply` applique le stash indiqué par `target` et le conserve.
+- `stash_pop` applique le stash indiqué par `target` et le supprime en cas de succès. En cas de conflit, vérifier les fichiers avant toute nouvelle tentative.
+- `stash_drop` supprime immédiatement le stash indiqué par `target`. Une demande explicite est requise.
+
+Pour apply et pop, `restore_index: true` tente aussi de rétablir l’index. Utiliser une empreinte complète et unique pour chaque cible. Ces opérations nécessitent une branche active.
+
+### Création de PR et de MR
+
+Sur demande explicite, appeler `repo_pr_create` avec le dépôt enregistré et deux branches déjà publiées sur le même projet. LocalGit utilise le compte associé et vérifie la destination configurée. La publication est immédiate, sans push ni fusion automatique.
+
+```json
+{"id": 42, "source": "feature/export", "target": "main", "title": "Ajouter l’export CSV", "body": "Ajoute un export depuis la liste des projets.", "draft": true}
+```
+
+`body` et `draft` sont facultatifs. Par défaut, la demande est prête pour revue. Le résultat contient `number` et `url`. En cas de coupure pendant la création, vérifier les demandes existantes avant de relancer.

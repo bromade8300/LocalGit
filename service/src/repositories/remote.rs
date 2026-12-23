@@ -1,3 +1,4 @@
+pub(super) mod pull_request;
 use super::*;
 use accounts::Account;
 use rusqlite::params;
@@ -216,17 +217,66 @@ pub async fn bind(
     remember(a, id, identity, &dest)?;
     Ok(json!({"destination":dest}))
 }
+fn check_origin(actual: &str, dest: &str) -> Result<(), String> {
+    if actual.lines().count() > 1 {
+        return Err("Plusieurs URL sont configurées pour origin. Une seule est attendue par sens de transfert.".into());
+    }
+    let actual = actual.strip_suffix('/').unwrap_or(actual);
+    let base = dest.strip_suffix(".git").unwrap_or(dest);
+    let github = dest.starts_with("https://github.com/") || dest.starts_with("git@github.com:");
+    if [dest, base]
+        .iter()
+        .any(|url| actual == *url || github && actual.eq_ignore_ascii_case(url))
+    {
+        return Ok(());
+    }
+    if actual.starts_with("git@") && dest.starts_with("https://") {
+        return Err(
+            "Origin utilise SSH. Cochez SSH et vérifiez le propriétaire et le nom du dépôt.".into(),
+        );
+    }
+    if actual.starts_with("https://") && dest.starts_with("git@") {
+        return Err(
+            "Origin utilise HTTPS. Décochez SSH et vérifiez le propriétaire et le nom du dépôt."
+                .into(),
+        );
+    }
+    Err("Origin ne correspond pas à la destination. Vérifiez le serveur, le propriétaire et le nom du dépôt.".into())
+}
+
 async fn verify(p: &PathBuf, dest: &str) -> Result<(), String> {
-    for args in [
-        vec!["remote", "get-url", "--all", "origin"],
-        vec!["remote", "get-url", "--push", "--all", "origin"],
-        vec!["ls-remote", "--get-url", dest],
-    ] {
-        if git(p, &args).await?.trim() != dest {
-            return Err("Destination modifiée ou multiple. Revoir l’association.".into());
-        }
+    let resolve = ["ls-remote", "--get-url", dest];
+    let (fetch, push, resolved) = tokio::join!(
+        git(p, &["remote", "get-url", "--all", "origin"]),
+        git(p, &["remote", "get-url", "--push", "--all", "origin"]),
+        git(p, &resolve),
+    );
+    for url in [fetch?, push?] {
+        check_origin(url.trim_end_matches(['\r', '\n']), dest)?;
+    }
+    if resolved?.trim() != dest {
+        return Err("La configuration Git réécrit l’URL de destination.".into());
     }
     Ok(())
+}
+#[test]
+fn origin_variants() {
+    let dest = "https://github.com/bromade8300/Axter.git";
+    for url in [
+        dest,
+        "https://github.com/bromade8300/Axter",
+        "https://github.com/bromade8300/axter.git/",
+    ] {
+        assert!(check_origin(url, dest).is_ok());
+    }
+    for url in [
+        "https://github.com/other/Axter.git",
+        "git@github.com:bromade8300/Axter.git",
+        "https://other.example/bromade8300/Axter.git",
+        &format!("{dest}\n{dest}"),
+    ] {
+        assert!(check_origin(url, dest).is_err());
+    }
 }
 pub async fn destination(a: &App, id: i64, p: &PathBuf, identity: &str) -> Result<String, String> {
     let dest: String =
@@ -307,31 +357,23 @@ pub async fn preview(
             .map_err(|_| "Faire un fetch et vérifier la divergence")?;
         format!("{base}..{tip}")
     };
-    let empty = run(
-        command(),
-        p,
-        &["hash-object", "-w", "-t", "tree", "--stdin"],
-        Some(""),
-    )
-    .await?;
-    v["commits"] = json!(git(p, &["log", "--oneline", &range, "--"]).await?);
+    let empty;
+    let from = if base.is_empty() {
+        empty = run(
+            command(), p, &["hash-object", "-w", "-t", "tree", "--stdin"], Some(""),
+        ).await?;
+        empty.trim()
+    } else {
+        base
+    };
+    let log = ["log", "--oneline", &range, "--"];
+    let diff = ["diff", "--no-ext-diff", "--no-textconv", from, &tip, "--"];
+    let (commits, patch) = tokio::join!(git(p, &log), git(p, &diff));
+    v["commits"] = json!(commits?);
     if v["commits"] == "" {
         return Err("Aucun commit à envoyer".into());
     }
-    v["diff"] = json!(
-        git(
-            p,
-            &[
-                "diff",
-                "--no-ext-diff",
-                "--no-textconv",
-                if base.is_empty() { empty.trim() } else { base },
-                &tip,
-                "--"
-            ]
-        )
-        .await?
-    );
+    v["diff"] = json!(patch?);
     v["destination"] = json!(dest);
     v["tip"] = json!(tip);
     v["base"] = json!(base);

@@ -1,8 +1,8 @@
 <script lang="ts">
  import PushReview from './PushReview.svelte'
- import {onMount} from 'svelte'
+ import {onMount,untrack} from 'svelte'
  import {invoke} from '@tauri-apps/api/core'
- let {pending}:{pending:any[]}=$props()
+ let {pending,status='',themeBusy=false,theme=()=>{}}:{pending:any[],status?:string,themeBusy?:boolean,theme?:()=>void}=$props()
  let repos=$state<any[]>([]),repo=$state<any>(),summary=$state<any>({}),changes=$state<string[]>([]),spaces=$state<any[]>([])
  let q=$state(''),filter=$state('Tous'),space=$state(''),busy=$state(false),error=$state(''),info=$state('')
  let selected=$state(''),diff=$state(''),split=$state(false),staged=$state(false),words=$state(false),blocks=$state<number[]>([])
@@ -12,11 +12,42 @@
  let dlg:HTMLDialogElement, panel=$state(''),form=$state<any>({}),view=$state<any>(),candidates=$state<string[]>([])
  let timeline=$state<any[]>([]),rev=$state<any>(),paths=$state<string[]>([]),pastFile=$state(''),pastDiff=$state(''),folded=$state(false)
  let openSha=$state(''),shown=$state(10)
- let sidebar=$state(0),filesWidth=$state(0),drag=$state('')
+ let sidebar=$state(0),filesWidth=$state(0),drag=$state(''),gridEl:HTMLDivElement,filesEl:HTMLDivElement
  function resize(e:PointerEvent){
-   if(drag==='sidebar')sidebar=Math.min(440,Math.max(180,e.clientX))
-   if(drag==='files')filesWidth=Math.max(200,Math.min(460,e.clientX-(folded?42:(sidebar||250))))
+   if(drag==='sidebar')sidebar=Math.min(440,Math.max(200,e.clientX-gridEl.getBoundingClientRect().left))
+   if(drag==='files')filesWidth=Math.max(220,Math.min(460,e.clientX-filesEl.getBoundingClientRect().left))
  }
+ // Navigation : une destination courante, un indicateur mesuré qui glisse entre les boutons.
+ let dlgOpen=$state(false)
+ const destinations:[string,string,string][]=[
+   ['atelier','Atelier','M4 5h16v11H4zM8 20h8M12 16v4'],
+   ['depots','Dépôts','M3 6h6l2 2h10v11H3z'],
+   ['validations','Validations','M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6zM9 12l2 2 4-4'],
+   ['comptes','Comptes','M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0']]
+ const panelHue:Record<string,string>={'Dépôts':'depots','Espaces':'depots','Surveillance':'depots','Ajouter':'depots','Demandes':'validations','Validation':'validations','Compte':'comptes','Connexion':'comptes','Changer le compte':'comptes','Destination':'comptes','Clé SSH':'comptes','Préférences':'comptes','Protections':'comptes'}
+ let current=$derived(dlgOpen&&panelHue[panel]?panelHue[panel]:'atelier')
+ let hue=$derived(current==='atelier'&&history?'historique':current)
+ let navEls:Record<string,HTMLButtonElement>={},indicator=$state({x:0,w:0}),measured=$state(false)
+ function measure(){const b=navEls[current];if(b)indicator={x:b.offsetLeft,w:b.offsetWidth}}
+ $effect(()=>{current;pending.length;measure();if(!measured)requestAnimationFrame(()=>requestAnimationFrame(()=>measured=true))})
+ function go(id:string){
+   if(id==='atelier'){if(dlg.open)dlg.close()}
+   else if(id==='depots')task(dashboard)
+   else if(id==='validations')show('Demandes')
+   else showAccounts()
+ }
+ // Valeurs de synthèse : interpolation courte, valeur exacte garantie à la fin.
+ const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches
+ let shownAhead=$state(0),tweenFrame=0,tweenTimer:any
+ $effect(()=>{
+   const to=Number(summary.ahead)||0,from=untrack(()=>shownAhead)
+   cancelAnimationFrame(tweenFrame);clearTimeout(tweenTimer)
+   if(reduced()||from===to){shownAhead=to;return}
+   const t0=performance.now()
+   const step=(t:number)=>{const p=Math.min(1,(t-t0)/420);shownAhead=Math.round(from+(to-from)*(1-Math.pow(1-p,3)));if(p<1)tweenFrame=requestAnimationFrame(step)}
+   tweenFrame=requestAnimationFrame(step)
+   tweenTimer=setTimeout(()=>{cancelAnimationFrame(tweenFrame);shownAhead=to},540)
+ })
  function age(time:number){
    const m=Math.max(0,Math.floor((Date.now()/1000-time)/60))
    return m<60?m+' min':m<1440?Math.floor(m/60)+' h':Math.floor(m/1440)+' j'
@@ -199,7 +230,7 @@ let recents=$state<number[]>(JSON.parse(localStorage.getItem('recent')||'[]'))
    error='';info='';busy=true
    try{await f()}catch(e){error=String(e)}finally{busy=false}
  }
- function show(s:string,data:any={}){panel=s;form=data;error='';if(!dlg.open)dlg.showModal()}
+ function show(s:string,data:any={}){panel=s;form=data;error='';if(!dlg.open)dlg.showModal();dlgOpen=true}
  async function catalog(id=repo?.id,confirmed?:any){
    accounts=(await api('account_list')).accounts
    const data=confirmed??await api('repo_list')
@@ -295,9 +326,13 @@ let recents=$state<number[]>(JSON.parse(localStorage.getItem('recent')||'[]'))
    const data=await api(form.action,form)
    dlg.close();await catalog(data.id||repo?.id)
  }
+ let loadingReview=$state<number|null>(null)
  async function review(id:number){
-   const data=await api('review',{id})
-   view=data;show('Validation')
+   loadingReview=id
+   try{
+     view=await api('review',{id})
+     show('Validation')
+   }finally{loadingReview=null}
  }
  async function request(data:any){
    const result=await api('request_operation',{id:repo.id,...data})
@@ -311,14 +346,27 @@ let recents=$state<number[]>(JSON.parse(localStorage.getItem('recent')||'[]'))
  async function commit(){
    await request({operation:'commit',message:title+(body?'\n\n'+body:''),file:staged?'':selected,blocks:staged?'':[...blocks].sort((a,b)=>a-b).join(',')})
  }
+ let pushing=$state(false)
  async function decide(approve:boolean){
+   pushing=approve && view.view.request.operation==='push'
+   try{await submitDecision(approve)}finally{pushing=false}
+ }
+ async function submitDecision(approve:boolean){
    const result=await api('decide',{id:view.id,digest:view.digest,approve}).catch(async e=>{
      const status=await api('request_status',{id:view.id}).catch(()=>null)
      view.failure=status?.state==='failed'?'Échec du push':status?.state==='invalidated'?'Demande périmée':'Décision à vérifier'
      throw Error(status?.reason||String(e))
    })
    dlg.close();info=result.state==='completed'?'Opération terminée':'Demande refusée'
-   if(approve)await catalog()
+   if(pushing){
+     info='Push terminé'
+     if(repo?.id===view.view.repo){
+       const current=repo
+       void api('repo_summary',{id:current.id}).then(data=>{
+         if(repo===current)summary=data
+       }).catch(()=>{if(repo===current)info='Push terminé · Actualisation impossible'})
+     }
+   }else if(approve)await catalog()
  }
  async function branches(){
    const result=await api('repo_branches',{id:repo.id})
@@ -345,15 +393,24 @@ let recents=$state<number[]>(JSON.parse(localStorage.getItem('recent')||'[]'))
  }
  onMount(()=>{task(async()=>{await catalog();const id=await invoke<number|null>('requested_review');if(id)await review(id)})})
 </script>
-<svelte:window onkeydown={keys} onpointerdown={closeBranches} onpointermove={resize} onpointerup={()=>drag=''} onpointercancel={()=>drag=''}/>
+<svelte:window onkeydown={keys} onpointerdown={closeBranches} onpointermove={resize} onpointerup={()=>drag=''} onpointercancel={()=>drag=''} onresize={measure}/>
 {#snippet icon(d:string)}
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path {d}/></svg>
 {/snippet}
 {#snippet branch()}{@render icon('M6 3a3 3 0 1 0 .1 0M6 9v6m0 0a3 3 0 1 0 .1 0M18 3a3 3 0 1 0 .1 0M18 9q0 5-12 5')}{/snippet}
+<div class="atm" data-hue={hue} aria-hidden="true">{#each ['atelier','historique','depots','validations','comptes'] as id}<div class="layer" class:on={hue===id} data-layer={id}></div>{/each}</div>
 <div class="tools" inert={busy}>
- <b title={repo?.name}>{repo?label(repo):'Dépôts'}</b>
+ <div class="lead">
+ <span class="logo" aria-hidden="true">{@render branch()}</span>
+ <div class="repoPill">
+ <b title={repo?.name}>{repo?label(repo):'LocalGit'}</b>
  {#if repo}<div class="branch">
- <button class="box" id="branchTrigger" aria-controls="branchMenu" aria-expanded={menu} onclick={()=>task(toggleBranches)}>{@render branch()}{summary.branch||'Branche'} ⌄</button>
+ <button class="box" id="branchTrigger" aria-controls="branchMenu" aria-expanded={menu} onclick={()=>task(toggleBranches)}>
+   {@render branch()}<span class="ref">{summary.branch||'Branche'}</span>
+   <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" opacity=".8">
+     <path d={menu?'M4 10l4-4 4 4':'M4 6l4 4 4-4'}/>
+   </svg>
+ </button>
  <div id="branchMenu" hidden={!menu}>
  <input id="branchFilter" type="search" aria-label="Rechercher une branche" placeholder="Rechercher une branche…" bind:value={branchQuery}/>
  {#each refs.filter(s=>s.toLowerCase().includes(branchQuery.toLowerCase())) as name}
@@ -361,34 +418,47 @@ let recents=$state<number[]>(JSON.parse(localStorage.getItem('recent')||'[]'))
  {:else}<small>Aucune branche trouvée</small>{/each}
  <button onclick={()=>{menu=false;task(branches)}}>Gérer les branches…</button>
  </div></div>{/if}
- <div class="grow"></div>
- {#if repo}
- <button onclick={()=>task(()=>sync('fetch'))}>{@render icon('M20 9a9 9 0 0 0-16-3L2 9m0-6v6h6m-4 6a9 9 0 0 1-16 4l-2-3m0 6v-6h6')}Fetch</button>
- <button onclick={()=>task(()=>sync('pull'))}>{@render icon('M12 4v16m-7-7 7 7 7-7')}Pull</button>
- <button onclick={()=>task(()=>sync('push'))}>{@render icon('M12 20V4m-7 7 7-7 7 7')}Push {summary.ahead||''}</button>
- {/if}
- {#if pending.length}<button class="on" onclick={()=>show('Demandes')}>{@render icon('M8 6l-6 6 6 6m8-12 6 6-6 6M14 3l-4 18')}Codex · {pending.length}</button>{/if}
- <button onclick={showAccounts}><span class="avatar">{avatar||'?'}</span>{authorLabel}</button>
+ </div></div>
+ <nav class="capsule" class:measured aria-label="Navigation principale">
+ <span class="indicator" aria-hidden="true" style:width={indicator.w+'px'} style:transform={'translateX('+indicator.x+'px)'}></span>
+ {#each destinations as [id,text,d]}
+ <button bind:this={navEls[id]} class="navItem" class:current={current===id} aria-current={current===id?'page':undefined}
+  aria-label={id==='validations'&&pending.length?text+', '+pending.length+' en attente':undefined} onclick={()=>go(id)}>
+  {@render icon(d)}<span>{text}</span>{#if id==='validations'&&pending.length}<span class="badge">{pending.length}</span>{/if}
+ </button>{/each}
+ </nav>
+ <div class="trail">
+ {#if status}<small class="state" role="status">{status}</small>{/if}
+ {#if repo}<div class="sync" role="group" aria-label="Synchronisation">
+ <button aria-label="Fetch" title="Fetch" onclick={()=>task(()=>sync('fetch'))}>{@render icon('M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5')}</button>
+ <button aria-label={'Pull'+(summary.behind?', '+summary.behind+' à récupérer':'')} title="Pull" onclick={()=>task(()=>sync('pull'))}>{@render icon('M12 4v13m-6-6 6 6 6-6M5 21h14')}{#if summary.behind}<span class="badge in">{summary.behind}</span>{/if}</button>
+ <button class="push" aria-label={'Push'+(shownAhead?', '+shownAhead+' commit'+(shownAhead>1?'s':'')+' à pousser':'')} title="Push" onclick={()=>task(()=>sync('push'))}>{@render icon('M12 20V7m-6 6 6-6 6 6M5 3h14')}<span>Push</span>{#if shownAhead}<span class="badge">{shownAhead}</span>{/if}</button>
+ <button aria-label="Branches" title="Gérer les branches" onclick={()=>task(branches)}>{@render branch()}</button>
+ </div>{/if}
+ <button class="circle" aria-label="Changer de thème" disabled={themeBusy} onclick={theme}>{@render icon('M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z')}</button>
+ <button class="circle me" aria-label={'Compte : '+authorLabel} title={authorLabel} onclick={showAccounts}><span class="avatar">{avatar||'?'}</span></button>
+ </div>
 </div>
-<div class="grid live" class:past={history} class:folded class:sizing={!!drag} style:--sidebar={sidebar?sidebar+'px':null} style:--files={filesWidth?filesWidth+'px':null} inert={busy}>
+<div class="grid live" class:past={history} class:folded class:sizing={!!drag} style:--sidebar={sidebar?sidebar+'px':null} style:--files={filesWidth?filesWidth+'px':null} inert={busy} bind:this={gridEl}>
  <div class="rail">
  <button id="toggleRepos" aria-label="Volet des dépôts" aria-expanded={!folded} onclick={()=>folded=!folded}>{@render icon('M2 4h20v16H2zM9 4v16m8-11-3 3 3 3')}</button>
  <nav id="directory" aria-label="Dépôts" inert={folded}>
  <div class="row heading"><button class="cap grow" onclick={()=>task(dashboard)}>Dépôts · {repos.length}</button><button class="add" onclick={()=>task(add)}>＋ Ajouter</button></div>
  <input id="q" placeholder="Rechercher…" bind:value={q}/>
  {#if spaces.length}<select aria-label="Espace" bind:value={space}><option value="">Tous les espaces</option>{#each spaces as s}<option>{s.name}</option>{/each}</select>{/if}
- <div class="views">{#each ['Tous','Récents','Favoris'] as f}<button class:on={filter===f} onclick={()=>filter=f}>{f}</button>{/each}</div>
+ <div class="views" role="group" aria-label="Filtre des dépôts">{#each ['Tous','Récents','Favoris'] as f}<button class:on={filter===f} aria-pressed={filter===f} onclick={()=>filter=f}>{f}</button>{/each}</div>
  <div id="repos">{#each visible as r}
  <div class="repoRow" class:on={repo?.id===r.id}>
  {#if renaming===r.id}<input id="rename" class="rename" aria-label="Nom affiché" bind:value={newName} onkeydown={e=>{if(e.key==='Enter'){e.preventDefault();task(()=>rename(r))}if(e.key==='Escape'){e.preventDefault();e.stopPropagation();renaming=null}}} onblur={()=>{if(renaming===r.id)task(()=>rename(r))}}/>
- {:else}<button title={r.name+' · double-clic ou F2 pour renommer'} onclick={()=>{if(repo?.id!==r.id)task(()=>open(r))}} ondblclick={()=>startRename(r)} onkeydown={e=>{if(e.key==='F2'){e.preventDefault();startRename(r)}}}>{@render branch()}<span>{label(r)}<small>{r.branch||'—'} · {providerOf(r)}</small></span></button>{/if}
+ {:else}<button title={r.name+' · double-clic ou F2 pour renommer'} onclick={()=>{if(repo?.id!==r.id)task(()=>open(r))}} ondblclick={()=>startRename(r)} onkeydown={e=>{if(e.key==='F2'){e.preventDefault();startRename(r)}}}><span class="initial" aria-hidden="true">{label(r).replace(/^.*[\\/]/,'').slice(0,1).toUpperCase()}</span><span>{label(r)}<small>{r.branch||'—'} · {providerOf(r)}</small></span></button>{/if}
  {#if renaming!==r.id}<button class="pen" aria-label="Renommer" title="Renommer" onclick={()=>startRename(r)}>{@render icon('M4 20h4L19 9l-4-4L4 16zM13 7l4 4')}</button>{/if}
- <button class="star" aria-label="Favori" aria-pressed={!!r.settings.favorite} onclick={()=>task(async()=>{await api('repo_settings',{id:r.id,favorite:!r.settings.favorite});r.settings.favorite=!r.settings.favorite})}>{r.settings.favorite?'★':'☆'}</button>
+ <button class="star" aria-label="Favori" aria-pressed={!!r.settings.favorite} onclick={()=>task(async()=>{await api('repo_settings',{id:r.id,favorite:!r.settings.favorite});r.settings.favorite=!r.settings.favorite})}>{@render icon('M12 3l2.8 5.8 6.2.9-4.5 4.4 1 6.2L12 17.4l-5.5 2.9 1-6.2L3 9.7l6.2-.9z')}</button>
  </div>{/each}</div>
  </nav></div>
  {#each ['sidebar','files'] as pane}<button class="divider" aria-label={'Redimensionner '+pane} data-pane={pane} onpointerdown={e=>{drag=pane;e.currentTarget.setPointerCapture(e.pointerId)}}></button>{/each}
- <div class="files">
- <div class="tabs"><button id="tab0" role="tab" aria-selected={!history} onclick={()=>history=false}>Fichiers modifiés · {changes.length}</button><button id="tab1" role="tab" aria-selected={history} disabled={!repo} title="Filtres et comparaison · Ctrl+F" onclick={()=>history?advanced=!advanced:task(()=>logs())}>Derniers commits</button></div>
+ <div class="files" bind:this={filesEl}>
+ <div class="tabs" role="tablist" class:r={history}><span class="thumb" aria-hidden="true"></span><button id="tab0" role="tab" aria-selected={!history} onclick={()=>history=false} title="Fichiers modifiés">Modifications · {changes.length}</button><button id="tab1" role="tab" aria-selected={history} disabled={!repo} title="Filtres et comparaison · Ctrl+F" onclick={()=>history?advanced=!advanced:task(()=>logs())}>Derniers commits</button></div>
+ {#key history}<div class="enter">
  {#if history}
  <div class="graph">
  {#each timeline as c}
@@ -410,16 +480,19 @@ let recents=$state<number[]>(JSON.parse(localStorage.getItem('recent')||'[]'))
  {:else}
  {#each changes as s}
  {@const f=s.slice(3)}
- <button class="file" class:on={selected===f} onclick={()=>task(()=>select(s))}>{@render icon('M5 2h9l5 5v15H5zM14 2v6h5M9 13h6m-6 4h4')}<span class="grow">{f.split('/').pop()}<small>{f.slice(0,f.lastIndexOf('/')+1)}</small></span><code>{s.slice(0,2)}</code></button>
+ {@const st=(s.slice(0,2).trim()[0]||'M')}
+ <button class="file" class:on={selected===f} aria-pressed={selected===f} onclick={()=>task(()=>select(s))}><span class="st" data-st={st} title={s.slice(0,2)}>{st}</span><span class="grow">{f.split('/').pop()}<small>{f.slice(0,f.lastIndexOf('/')+1)||'/'}</small></span></button>
+ {:else}<p class="empty">{repo?'Arbre de travail propre.':'Aucun dépôt ouvert.'}</p>
  {/each}
  {/if}
+ </div>{/key}
  </div>
  <div class="diff">
  {#if history}
  {#if log}<pre>{log}</pre>
  {:else if rev}
  <div class="bar summary">{@render icon('M7 12a5 5 0 1 0 10 0 5 5 0 1 0-10 0M2 12h5m10 0h5')}<b class="grow">{rev.subject}</b><code>{rev.sha.slice(0,7)}</code><small>Lecture seule</small></div>
- <div class="bar">{@render icon('M5 2h9l5 5v15H5zM14 2v6h5M9 13h6m-6 4h4')}<b class="grow">{pastFile}</b><button class:on={!split} onclick={()=>split=false}>Unifié</button><button class:on={split} onclick={()=>split=true}>Côte à côte</button></div>
+ <div class="bar">{@render icon('M5 2h9l5 5v15H5zM14 2v6h5M9 13h6m-6 4h4')}<b class="grow">{pastFile}</b>{@render layout()}</div>
  {#each pastDiff.split('\n@@ ').slice(1) as h}
  <div class="hunk"><code>@@ {h.split('\n')[0].replace(/^-/,'−')}</code></div>
  {@render codeLines(h)}
@@ -429,9 +502,9 @@ let recents=$state<number[]>(JSON.parse(localStorage.getItem('recent')||'[]'))
  <div class="home"><h2>Ouvrir un dépôt</h2><button class="primary" onclick={()=>task(add)}>Créer ou importer</button></div>
  {:else}
  <div class="bar"><b class="title">{selected||'Aucune modification'}</b><div class="grow"></div>
- <button class:on={staged} onclick={()=>task(async()=>{staged=!staged;await readDiff()})}>Index</button>
- <button class:on={words} onclick={()=>task(async()=>{words=!words;await readDiff()})}>Mots</button>
- <button class:on={!split} onclick={()=>split=false}>Unifié</button><button class:on={split} onclick={()=>split=true}>Côte à côte</button></div>
+ <button class="chip" aria-pressed={staged} onclick={()=>task(async()=>{staged=!staged;await readDiff()})}>Index</button>
+ <button class="chip" aria-pressed={words} onclick={()=>task(async()=>{words=!words;await readDiff()})}>Mots</button>
+ {@render layout()}</div>
  {#each hunks as h,i}
  <label class="hunk" class:chosen={blocks.includes(i+1)}><input type="checkbox" disabled={staged||words} value={i+1} bind:group={blocks}/><code>@@ {h.split('\n')[0]}</code><div class="grow"></div>{staged?'Index':blocks.includes(i+1)?'Sélectionné':'Sélectionner ce bloc'}</label>
  {@render codeLines(h)}
@@ -440,16 +513,16 @@ let recents=$state<number[]>(JSON.parse(localStorage.getItem('recent')||'[]'))
  </div>
  {#if repo&&!history}
  <div class="commit">
- <div class="row"><b>Commit</b><div class="grow"></div><small>{staged?'Tout l’index':blocks.length+' / '+hunks.length+' blocs'}</small></div>
- <div class="row"><label>Type<select bind:value={kind}>{#each ['feat','fix','docs','style','refactor','perf','test','build','ci','chore','revert'] as k}<option>{k}</option>{/each}</select></label>
- <label class="scope">Portée<input bind:value={scope}/></label><label class="grow">Description<input bind:value={description}/></label></div>
+ <div class="row"><b>Commit</b><div class="kinds" role="group" aria-label="Type de commit">{#each ['feat','fix','docs','style','refactor','perf','test','build','ci','chore','revert'] as k}<button class="chip" aria-pressed={kind===k} onclick={()=>kind=k}>{k}</button>{/each}</div><div class="grow"></div><small>{staged?'Tout l’index':blocks.length+' / '+hunks.length+' blocs'}</small></div>
+ <div class="row fields"><label class="scope">Portée<input bind:value={scope}/></label><label class="grow">Description<input bind:value={description}/></label></div>
  <details><summary>Corps et rupture de compatibilité</summary><input aria-label="Corps" bind:value={body}/><label class="row"><input type="checkbox" bind:checked={breaking}/>Rupture de compatibilité</label></details>
- <div class="row"><code class="grow">{title}</code><button class="primary" disabled={busy||!description.trim()||(!staged&&(!selected||!!hunks.length&&!blocks.length))} onclick={()=>task(commit)}>Créer le commit</button></div>
+ <div class="row"><code class="grow preview">{title}</code><button class="primary" disabled={busy||!description.trim()||(!staged&&(!selected||!!hunks.length&&!blocks.length))} onclick={()=>task(commit)}>{@render icon('M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM3 12h6M15 12h6')}Créer le commit</button></div>
  </div>
  {/if}
 </div>
-<footer>{@render branch()}{summary.branch||'—'} · {repo?.identity||'Local'}<div class="grow"></div><span class:minus={error} role="status">{error||(busy?'Chargement…':info||'')}</span></footer>
-<dialog oncancel={e=>{if(busy)e.preventDefault()}} bind:this={dlg} inert={busy}>
+{#snippet layout()}<div class="seg" class:r={split} role="group" aria-label="Affichage du diff"><span class="thumb" aria-hidden="true"></span><button aria-pressed={!split} onclick={()=>split=false}>Unifié</button><button aria-pressed={split} onclick={()=>split=true}>Côte à côte</button></div>{/snippet}
+<footer class:show={!!(error||busy||info)} class:fail={!!error}><span class:minus={error} role="status">{error||(busy?'Chargement…':info||'')}</span></footer>
+<dialog oncancel={e=>{if(busy)e.preventDefault()}} onclose={()=>dlgOpen=false} bind:this={dlg} inert={busy}>
  {#if panel!=='Validation'||view.view.request.operation!=='push'}<h2>{panel}</h2>{/if}
  {#if panel==='Ajouter'}
  <div class="modes"><button class:on={form.action==='repo_create'} onclick={()=>form.action='repo_create'}>Créer</button><button class:on={form.action==='repo_import'} onclick={()=>{form.action='repo_import';rescan()}}>Importer</button><button class:on={form.action==='repo_clone'} onclick={()=>{form.action='repo_clone';form.branch='';form.identity=accounts[0]?.identity||''}}>Cloner</button></div>
@@ -498,7 +571,7 @@ let recents=$state<number[]>(JSON.parse(localStorage.getItem('recent')||'[]'))
   {#if repo&&a.identity!==repo.identity}<button onclick={()=>show('Changer le compte',{action:'associate',id:repo.id,identity:a.identity})}>Associer</button>{:else if repo}<span class="badge">Associé</span>{/if}
   <button disabled={busy} onclick={()=>task(()=>reconnect(a))}>Reconnecter via OAuth</button>
  </li>{:else}<li class="empty">Aucun compte connecté.</li>{/each}
- <li><button class="addacct" onclick={connect}>＋ Ajouter un compte GitHub ou GitLab</button></li>
+ <li><button class="addacct" onclick={connect}>{@render icon('M12 5v14M5 12h14')}Ajouter un compte GitHub ou GitLab</button></li>
  </ul>
  {:else if panel==='Connexion'&&login}
  {#if login.expected}<p>Reconnexion de {login.expectedLogin} sur {login.provider}</p>{/if}
@@ -571,6 +644,7 @@ let recents=$state<number[]>(JSON.parse(localStorage.getItem('recent')||'[]'))
  <label>Compte par défaut<input bind:value={form.identity}/></label>
  <label>Inscription<select bind:value={form.mode}><option value="smart">Intelligente</option><option value="automatic">Automatique</option><option value="manual">Manuelle</option><option value="off">Désactivée</option></select></label>
  {:else if panel==='Demandes'}
+ {#if loadingReview!==null}<p role="status">Chargement de la demande #{loadingReview}…</p>{/if}
  {#each pending as r}<button onclick={()=>task(()=>review(r.id))}>#{r.id} · {r.operation} · {repos.find(x=>x.id===r.repo)?.name}</button>{:else}Aucune demande en attente.{/each}
  {:else if panel==='Validation'}
  {@const v=view.view}
@@ -586,7 +660,7 @@ let recents=$state<number[]>(JSON.parse(localStorage.getItem('recent')||'[]'))
  {/if}
  {#if error}<p class="minus" role="alert">{error}</p>{/if}
  <div class="row end"><button onclick={()=>dlg.close()}>Fermer</button>
- {#if panel==='Validation'}{#if !view.failure}<button disabled={busy} onclick={()=>task(()=>decide(false))}>Refuser</button><button disabled={busy} class="primary" onclick={()=>task(()=>decide(true))}>{view.view.request.operation==='push'?'Autoriser le push':'Autoriser cette opération'}</button>{/if}
+ {#if panel==='Validation'}{#if !view.failure}<button disabled={busy} onclick={()=>task(()=>decide(false))}>Refuser</button><button disabled={busy} class="primary" onclick={()=>task(()=>decide(true))}>{pushing?'Vérification et envoi en cours…':view.view.request.operation==='push'?'Autoriser le push':'Autoriser cette opération'}</button>{/if}
  {:else if panel==='Branches'}<button class="primary" disabled={busy} onclick={()=>task(branchAction)}>{form.operation==='reset'?'Exécuter le reset dur':'Exécuter maintenant'}</button>
  {:else if panel==='Connexion'&&login}<button onclick={()=>{stopLogin();login=null;dlg.close()}}>Annuler</button>{#if login.state==='ready'}<button class="primary" disabled={busy} onclick={()=>task(confirmLogin)}>Enregistrer ce compte</button>{:else if login.state!=='pending'}<button class="primary" disabled={busy||(login.method==='pat'&&!login.token.trim())||(login.method==='oauth'&&login.state==='client'&&!login.client.trim())} onclick={()=>task(async()=>{try{await startLogin()}catch(e){login={...login,state:login.state==='client'?'client':'error',error:String(e)}}})}>Continuer</button>{/if}
  {:else if !(form.action==='repo_import'&&report&&!batch&&!form.name.trim())&&panel!=='Demandes'&&panel!=='Dépôts'&&!(panel==='Compte'&&(!repo||account))}<button class="primary" disabled={form.action==='repo_import'&&!batch&&!form.name.trim()} onclick={()=>task(save)}>{batch?(checked.every(p=>report?.errors[p])?'Réessayer':'Importer')+' ('+checked.length+')':panel==='Destination'&&form.publish?'Créer le dépôt distant':panel==='Clé SSH'&&!form.fingerprint?'Vérifier':'Enregistrer'}</button>{/if}</div>
@@ -601,6 +675,8 @@ let recents=$state<number[]>(JSON.parse(localStorage.getItem('recent')||'[]'))
  {/each}</div>
 {/snippet}
 <style>
+ #branchTrigger{display:inline-flex;align-items:center;gap:7px}
+ #branchTrigger svg{flex-shrink:0}
 .device{display:flex;flex-direction:column;align-items:center;gap:12px;padding:8px 0}
 .device .code{font:600 32px/1.2 ui-monospace,Consolas,monospace;letter-spacing:4px;padding:14px 24px;border:1px dashed currentColor;border-radius:8px}
 .hint{opacity:.7;font-size:.9em}

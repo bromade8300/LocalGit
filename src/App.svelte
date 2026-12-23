@@ -50,13 +50,13 @@
    }
  })
 </script>
-<main>
-<header>
+<main class:lg={local}>
+{#if !local}<header>
  <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3a3 3 0 1 0 .1 0M6 9v6m0 0a3 3 0 1 0 .1 0M18 3a3 3 0 1 0 .1 0M18 9q0 5-12 5"/></svg></span>LocalGit</div>
  <div class="grow"></div>
  {#if status!=='Simulation locale'}<small role="status">{status}</small>{/if}
  <button aria-label="Thème" onclick={toggle} disabled={busy}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5a7 7 0 1 0 .1 0M12 5v14M12 8l3 3-3 3 2 2"/></svg><span class="wide">Thème</span></button>
-</header>
-{#if local}<Bureau {pending}/>{:else}<div id="workspace" style="display:contents"></div>{/if}
+</header>{/if}
+{#if local}<Bureau {pending} {status} themeBusy={busy} theme={toggle}/>{:else}<div id="workspace" style="display:contents"></div>{/if}
 </main>
 <dialog></dialog><div id="toast" hidden class="toast"></div>

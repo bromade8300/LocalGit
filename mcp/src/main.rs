@@ -79,7 +79,7 @@ fn repository_tools() -> Vec<Value> {
         ("request_status", "Numéro de demande, wait=true attend environ 20 s"),
         (
             "request_operation",
-            "Push soumis à validation humaine via request_status. Autres opérations immédiates, y compris reset dur. Commit Conventional Commits sur index ou file.",
+            "Push soumis à validation humaine via request_status. Autres opérations immédiates, y compris reset dur. Commit Conventional Commits sur index ou file. stash_push accepte message et include_untracked. stash_apply, stash_pop et stash_drop exigent target = sha complète de repo_stash_list. restore_index facultatif pour apply/pop. drop supprime définitivement.",
         ),
         (
             "repo_branch_create",
@@ -97,6 +97,9 @@ fn repository_tools() -> Vec<Value> {
             "repo_import",
             "Enregistrer un dépôt (nom relatif à LOCALGIT_ROOT ou chemin absolu) avec un libellé d’identité locale",
         ),
+        ("repo_pr_create", "Publier immédiatement une PR GitHub ou MR GitLab entre deux branches déjà distantes du même projet. source, target et title requis, body et draft facultatifs. Aucun push."),
+        ("repo_stash_list", "Lister les stash avec leur empreinte sha."),
+        ("repo_stash_show", "Diff du stash, target = sha complète de repo_stash_list."),
         ("repo_status", "Statut porcelain v2"),
         ("repo_init", "Initialiser et enregistrer un dossier existant sans dépôt ni dépôt parent. Branche explicite obligatoire."),
         ("repo_bind", "Associer propriétaire/projet au compte du dépôt. create_private=true crée un projet privé vide. Aucun push."),
@@ -140,6 +143,8 @@ fn repository_tools() -> Vec<Value> {
             "watch_save" => (json!({}), json!(["folder", "mode"])),
             "repo_clone" => (json!({}), json!(["name", "identity", "project"])),
             "request_operation" => (json!({"id":{"type":"integer"}}), json!(["id", "operation"])),
+            "repo_pr_create" => (json!({"id":{"type":"integer"},"draft":{"type":"boolean"}}), json!(["id","source","target","title"])),
+            "repo_stash_show" => (json!({"id":{"type":"integer"},"target":{"type":"string"}}), json!(["id","target"])),
             "repo_branch_create" => (json!({"id":{"type":"integer"}}), json!(["id", "branch"])),
             "space_save" => (json!({"name":{"type":"string"}}), json!(["name"])),
             "repo_compare" => (
@@ -160,11 +165,12 @@ fn repository_tools() -> Vec<Value> {
         };
         let fields = match name {
             "watch_save" => "folder mode identity",
+            "repo_pr_create" => "source target title body",
             "repo_init" => "name identity branch",
             "repo_bind" => "project ssh create_private",
             "repo_clone" => "name identity project branch ssh",
             "repo_branch_create" => "branch",
-            "request_operation" => "operation target message file blocks plan",
+            "request_operation" => "operation target message file blocks plan include_untracked restore_index",
             "space_save" => "identity folder tag organization mode minutes",
             "repo_settings" => "label tags favorite spaces organization mode minutes",
             "repo_history" | "repo_timeline" => "file author query branch offset since limit",
@@ -181,7 +187,7 @@ fn repository_tools() -> Vec<Value> {
         for field in fields.split_whitespace() {
             let kind = match field {
                 "context"|"limit"|"max_lines"|"minutes" | "offset" => "integer",
-                "create_private"|"raw"|"stat"|"wait"|"favorite" | "words" | "ssh" => "boolean",
+                "include_untracked"|"restore_index"|"create_private"|"raw"|"stat"|"wait"|"favorite" | "words" | "ssh" => "boolean",
                 _ => "string",
             };
             properties[field] = json!({"type":kind});
@@ -189,7 +195,7 @@ fn repository_tools() -> Vec<Value> {
         if name == "repo_create" {
             properties["branch"] = json!({"type":"string"})
         }
-        if name=="request_operation"{properties["operation"]["enum"]=json!(["commit","push","rebase","switch","rename","delete","merge_ff","merge","reset","cherry_pick","revert","noreply"]);}
+        if name=="request_operation"{properties["operation"]["enum"]=json!(["commit","push","rebase","switch","rename","delete","merge_ff","merge","reset","cherry_pick","revert","noreply","stash_push","stash_apply","stash_pop","stash_drop"]);}
         if name == "repo_diff" {
             properties["files"]=json!({"type":"array","items":{"type":"string"},"minItems":1,"maxItems":100});
             properties["staged"] = json!({"type":"boolean"})
@@ -291,6 +297,8 @@ fn main() {
 fn compact_contract() {
     let tools = repository_tools();
     let schema = |name: &str| &tools.iter().find(|t| t["name"] == name).unwrap()["inputSchema"];
+    assert_eq!(schema("repo_pr_create")["required"], json!(["id","source","target","title"]));
+    assert_eq!(schema("repo_pr_create")["properties"]["draft"]["type"], "boolean");
     assert_eq!(schema("repo_context")["required"], json!(["path"]));
     assert_eq!(schema("repo_diff")["properties"]["files"]["type"], "array");
     assert_eq!(
@@ -298,6 +306,6 @@ fn compact_contract() {
             .as_array()
             .unwrap()
             .len(),
-        12
+        16
     );
 }

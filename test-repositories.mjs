@@ -99,6 +99,9 @@ try {
   await run("repo_import", { name: ext, identity: "pro" });
   assert.deepEqual((await run("repo_scan", { folder: outside })).candidates, []);
   assert.ok((await run("repo_list")).repositories.some((r) => r.name === ext));
+  const refusedPR = await client.callTool({name:"repo_pr_create",arguments:{id,source:"feature/test",target:"trunk",title:"Test",body:"Description",draft:true}});
+  assert.equal(refusedPR.isError,true);
+  assert.match(refusedPR.content[0].text,/destination/i);
   const status = await run("repo_status", { id });
   assert.match(status.output, /branch.head trunk/);
   assert.equal((await run("repo_summary",{id})).ahead,null);
@@ -163,6 +166,30 @@ try {
     const done=await run("request_operation",{id:fresh.id,operation:"commit",message:"feat: initial"})
     assert.equal(done.state,"completed")
     assert.equal((await run("repo_timeline",{id:fresh.id})).commits.length,1)
+    const repo = {id:fresh.id}
+    const list = async () => (await run("repo_stash_list",repo)).stashes
+    const stash = async (operation, options={}, fail=false) => {
+      const result=await run("request_operation",{...repo,operation,...options},fail)
+      if(!fail) assert.equal((await run("request_status",{id:result.id})).state,"completed")
+    }
+    const original=resolve(dir,"original.txt")
+    writeFileSync(original,"modified")
+    await run("repo_stage_all",repo)
+    writeFileSync(resolve(dir,"new.txt"),"untracked")
+    await stash("stash_push",{message:"essai",include_untracked:true})
+    assert.equal(readFileSync(original,"utf8"),"preserved")
+    const [{sha:target}]=await list()
+    assert.match((await run("repo_stash_show",{...repo,target})).diff,/untracked/)
+    await stash("stash_drop",{target:"--all"},true)
+    await stash("stash_apply",{target,restore_index:true})
+    assert.deepEqual((await run("repo_context",{path:dir})).staged,["original.txt"])
+    await stash("stash_pop",{target},true)
+    assert.equal((await list())[0].sha,target)
+    await stash("stash_drop",{target})
+    await stash("stash_push")
+    await stash("stash_pop",{target:(await list())[0].sha})
+    assert.equal(readFileSync(original,"utf8"),"modified")
+    assert.deepEqual(await list(),[])
   }
   console.log("OK MCP catalogue, isolation, redémarrage, initialisation, indexation et refus");
 } finally {

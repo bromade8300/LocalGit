@@ -1,8 +1,10 @@
 use serde_json::{json, Value};
 use std::{path::PathBuf, time::Duration};
 pub fn directory() -> std::io::Result<PathBuf> {
-    if std::env::var_os("LOCALGIT_PORTABLE").is_some()
-        && cfg!(debug_assertions)
+    let existing_profile = std::env::current_exe()
+        .is_ok_and(|exe| exe.with_file_name("use-portable-profile").is_file());
+    if (existing_profile || (std::env::var_os("LOCALGIT_PORTABLE").is_some()
+        && cfg!(debug_assertions)))
         && std::env::var_os("LOCALGIT_PROFILE").is_none()
     {
         return Ok(PathBuf::from(

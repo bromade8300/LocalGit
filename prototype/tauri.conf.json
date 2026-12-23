@@ -1,0 +1,26 @@
+{
+  "productName": "LocalGit Prototype",
+  "version": "0.1.0",
+  "identifier": "fr.localgit.prototype",
+  "build": {
+    "frontendDist": "ui"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "LocalGit · Prototype (données simulées)",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 420,
+        "minHeight": 640,
+        "backgroundColor": "#080808"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    }
+  },
+  "bundle": {
+    "active": false
+  }
+}
